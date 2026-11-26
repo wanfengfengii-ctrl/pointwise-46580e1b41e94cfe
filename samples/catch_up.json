@@ -1,0 +1,12 @@
+{
+  "title": "河桥晚到席演练",
+  "editions": [
+    {"edition_id": "house", "length": 8, "sound_windows": [[3, 5]]}
+  ],
+  "segments": [
+    {"segment_id": "A", "length": 1, "deadlines": {"house": 1}},
+    {"segment_id": "B", "length": 2, "deadlines": {"house": 3}},
+    {"segment_id": "C", "length": 1, "deadlines": {"house": 6}}
+  ],
+  "signals": []
+}
