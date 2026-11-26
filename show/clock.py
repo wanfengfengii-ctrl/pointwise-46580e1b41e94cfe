@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 import sqlite3
 
+from catchup.director import run_directed_tick
+from catchup.planning import DirectedAction
 from record.ledger import record_end, record_start
 from release.repository import get_issued_program
 from show.playback import TickAction, apply_tick_action, decide_tick_action
@@ -18,6 +20,7 @@ class AdvanceResult:
     action: TickAction
     show: ShowSession
     ended_segment: str | None
+    catch_up_action: DirectedAction | None
 
 
 def require_next_tick(show: ShowSession, tick: int) -> None:
@@ -49,4 +52,5 @@ def advance_show(
     if ended_segment is not None:
         record_end(connection, show_id, ended_segment, updated.next_tick)
     save_show_progress(connection, updated, expected_tick=tick)
-    return AdvanceResult(tick, action, updated, ended_segment)
+    catch_up_action = run_directed_tick(connection, issued, updated, tick)
+    return AdvanceResult(tick, action, updated, ended_segment, catch_up_action)

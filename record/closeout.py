@@ -1,7 +1,8 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 import sqlite3
 
+from catchup.store import DirectedInterval
 from record.completion import CompletionResult, evaluate_completion
 from record.ledger import PlaybackInterval, list_intervals
 from release.repository import IssuedProgram
@@ -17,6 +18,7 @@ class CloseoutSummary:
     signal: str | None
     closed_at_tick: int
     intervals: tuple[PlaybackInterval, ...]
+    catch_up_intervals: tuple = ()
 
 
 def initialize_closeout_store(connection: sqlite3.Connection) -> None:
@@ -30,7 +32,8 @@ def initialize_closeout_store(connection: sqlite3.Connection) -> None:
 
 
 def close_show(
-    connection: sqlite3.Connection, issued: IssuedProgram, show: ShowSession
+    connection: sqlite3.Connection, issued: IssuedProgram, show: ShowSession,
+    catch_up_intervals: tuple = (),
 ) -> tuple[CompletionResult, CloseoutSummary | None]:
     intervals = list_intervals(connection, show.show_id)
     completion = evaluate_completion(issued, show, intervals)
@@ -44,12 +47,15 @@ def close_show(
         'closed_at_tick': show.next_tick,
         'intervals': [asdict(interval) for interval in intervals],
     }
+    if catch_up_intervals:
+        payload['catch_up_intervals'] = [asdict(interval) for interval in catch_up_intervals]
     cursor = connection.execute(
         'INSERT INTO closeouts (show_id, summary) VALUES (?, ?)',
         (show.show_id, json.dumps(payload, ensure_ascii=False)),
     )
     return completion, CloseoutSummary(
-        cursor.lastrowid, show.show_id, show.issue_id, show.edition_id, show.signal, show.next_tick, intervals
+        cursor.lastrowid, show.show_id, show.issue_id, show.edition_id, show.signal,
+        show.next_tick, intervals, tuple(catch_up_intervals),
     )
 
 
@@ -59,7 +65,13 @@ def _decode_summary(row) -> CloseoutSummary | None:
     closeout_id, show_id, raw = row
     payload = json.loads(raw)
     payload['intervals'] = tuple(PlaybackInterval(**item) for item in payload['intervals'])
-    return CloseoutSummary(closeout_id, show_id, **payload)
+    directed = tuple(
+        DirectedInterval(**item) for item in payload.pop('catch_up_intervals', ())
+    )
+    summary = CloseoutSummary(closeout_id, show_id, **payload)
+    if directed:
+        summary = replace(summary, catch_up_intervals=directed)
+    return summary
 
 
 def find_closeout_by_show(connection: sqlite3.Connection, show_id: int) -> CloseoutSummary | None:

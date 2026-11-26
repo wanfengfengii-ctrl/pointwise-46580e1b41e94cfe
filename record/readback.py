@@ -1,9 +1,17 @@
 from dataclasses import asdict
 import sqlite3
 
+from catchup.store import list_directed, list_seats
 from record.closeout import find_closeout_by_number, find_closeout_by_show
 from record.ledger import list_intervals
 from show.repository import load_show, show_view
+
+
+def _summary_view(summary):
+    view = asdict(summary)
+    if not summary.catch_up_intervals:
+        view.pop('catch_up_intervals')
+    return view
 
 
 def read_show_record(
@@ -21,8 +29,15 @@ def read_show_record(
 
     show = load_show(connection, show_id)
     intervals = summary.intervals if summary is not None else list_intervals(connection, show_id)
-    return {
+    document = {
         'show': show_view(show),
         'intervals': [asdict(interval) for interval in intervals],
-        'closeout': asdict(summary) if summary is not None else None,
+        'closeout': _summary_view(summary) if summary is not None else None,
     }
+    if list_seats(connection, show_id):
+        if summary is not None:
+            directed = summary.catch_up_intervals
+        else:
+            directed = list_directed(connection, show_id)
+        document['catch_up_intervals'] = [asdict(interval) for interval in directed]
+    return document
